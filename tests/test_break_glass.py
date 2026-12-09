@@ -119,6 +119,7 @@ def test_rollback_refuses_missing_tag(bg, monkeypatch):
 
 
 def test_isolate_reports_failed_firewall_rules(bg, monkeypatch):
+    monkeypatch.setattr(break_glass, "resolve_ips", lambda host: ["1.2.3.4"])
     monkeypatch.setattr(break_glass.subprocess, "run",
                         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", ""))
     result = bg.isolate("coach")
@@ -139,3 +140,64 @@ def test_cli_quarantine_requires_agent(paios_env):
     proc = subprocess.run([sys.executable, str(SCRIPTS / "break_glass.py"), "quarantine"],
                           capture_output=True, text=True)
     assert proc.returncode == 2
+
+
+def test_resume_does_not_revive_a_quarantined_agent(bg, paios_env):
+    bg.quarantine("coach")
+    bg.halt("incident")
+    bg.resume()
+    jobs = _jobs(paios_env)
+    assert not jobs["fleet-coach-improvement"]["enabled"]
+    assert jobs["fleet-qa-improvement"]["enabled"]
+
+
+def test_halt_works_without_the_secrets_file(bg, paios_env):
+    (paios_env["root"] / "config" / "fleet-secrets.yaml").unlink()
+    assert BreakGlass().halt("config gone")["jobs_paused"] == 2
+
+
+def test_rollback_skips_recorded_tags_that_do_not_exist(bg, monkeypatch):
+    bg.audit.log_event("x", "deploy", "r", {}, rollback_ref="git-tag:missing-new")
+    bg.audit.log_event("x", "deploy", "r", {}, rollback_ref="git-tag:good-old")
+    bg.audit.log_event("x", "deploy", "r", {}, rollback_ref="git-tag:missing-newest")
+
+    def fake_run(cmd, **kw):
+        if "rev-parse" in cmd:
+            return subprocess.CompletedProcess(cmd, 0 if cmd[-1] == "refs/tags/good-old" else 1, "", "")
+        if cmd[0] == "hermes":
+            raise FileNotFoundError
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(break_glass.subprocess, "run", fake_run)
+    result = bg.rollback()
+    assert result["target_tag"] == "good-old"
+    assert result["cron_reloaded"] is False
+    assert "fleet_rollback" in [r["action"] for r in bg.audit.query()]
+
+
+def test_kill_counts_only_successful_kills(bg, monkeypatch):
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ["docker", "ps"]:
+            return subprocess.CompletedProcess(cmd, 0, "c1\nc2\n", "")
+        if cmd[:2] == ["docker", "kill"]:
+            return subprocess.CompletedProcess(cmd, 0 if cmd[2] == "c1" else 1, "", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(break_glass.subprocess, "run", fake_run)
+    result = bg.kill()
+    assert result["containers_killed"] == 1
+    assert "c2" in result["docker_error"]
+
+
+def test_isolate_blocks_resolved_ips(bg, monkeypatch):
+    seen = []
+    monkeypatch.setattr(break_glass, "resolve_ips", lambda host: ["142.250.1.1", "142.250.1.2"])
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(break_glass.subprocess, "run", fake_run)
+    result = bg.isolate("coach")
+    assert result["firewall_rules_added"] == 1
+    assert "remoteip=142.250.1.1,142.250.1.2" in seen[-1]

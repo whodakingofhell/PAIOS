@@ -25,7 +25,7 @@ public repo a clean, safe showcase.
 - Fleet: 10 cron jobs: fleet-coordinator, 7 fleet-*-improvement specialists, paios-health,
   paios-security-audit. Reliability: 601 runs since 2026-09-15, 47 completed (7.8%). Nearly all
   failures are free-tier quota/credits. Run `python scripts/cron_report.py` for the current numbers.
-- Tests: 76 pytest tests + vault check + gitleaks run in GitHub Actions on every push.
+- Tests: 85 pytest tests + vault check + gitleaks run in GitHub Actions on every push.
 - Skills: 364 skill files across 67 categories in `skills/`.
 - Intel: last brief in `intel/` is 2026-08-28. Check the scheduler if newer briefs are expected.
 - Security: full-history secret scan done 2026-12-09. Two old leaks (Skyland QA logins, a

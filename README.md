@@ -100,7 +100,7 @@ Counted from this repo and from the scheduler's own database with
 | Skill files in `skills/` | 364, across 67 categories |
 | Intel briefs in `intel/` | 6, from 2026-08-18 to 2026-08-28 |
 | Relevant hits in the first automated brief | 1,414 |
-| Automated tests | 76, run on every push |
+| Automated tests | 85, run on every push |
 
 ### The honest part: why 92% of runs failed
 
@@ -128,9 +128,9 @@ PAIOS runs unattended, so the parts that keep it safe have to be proven, not ass
 
 | Check | What it proves |
 | --- | --- |
-| `tests/test_audit_log.py` (14) | The audit log's hash chain catches an edited field, a removed line, a cut-off tail and reordered lines |
-| `tests/test_break_glass.py` (15) | Halt pauses only `fleet-*` jobs, resume restores only what halt paused, jobs.json is written atomically, every action is audited |
-| `tests/test_fleet_sandbox.py` (18) | Each agent gets only its own secrets, secrets never appear on the command line, no network without an allowlist, read paths can't escape the vault |
+| `tests/test_audit_log.py` (17) | The audit log's hash chain catches an edited field, a removed, reordered or deleted line, a cut-off tail, and stays intact with four processes writing at once |
+| `tests/test_break_glass.py` (20) | Halt pauses only `fleet-*` jobs, resume never revives a quarantined agent, rollback skips tags that don't exist, halt works even if the secrets file is gone |
+| `tests/test_fleet_sandbox.py` (19) | Each agent gets only its own secrets, secrets never appear on the command line, no network without an egress proxy, read paths can't escape the vault, a timeout kills the container |
 | `tests/test_vault_check.py` (15) | The vault checker finds broken wikilinks, orphans and missing frontmatter, and the real vault has zero broken links |
 | `tests/test_cron_report.py` (11) | Failure causes are grouped correctly and the scheduler database is only ever read |
 | `tests/test_secret_rules.py` (3) + gitleaks, full history | No secrets anywhere in git history, including custom rules for the two leak types this repo once had |
@@ -149,16 +149,35 @@ Writing the tests found seven real bugs in code I had been treating as done:
 6. **Read paths could escape the vault** with `../`.
 7. **Halt had no resume,** and jobs.json was rewritten in place, one job at a time, with no atomic write.
 
-All seven are fixed, and each fix has a test that keeps it fixed.
+Then a code review of the fixed scripts found eight more:
+
+8. **Resume brought quarantined agents back,** because it treated every break-glass pause as its own.
+9. **Rollback picked tags that didn't exist.** Every audit event invented a `git-tag:` ref that nothing created.
+10. **A timeout left the container running.** It only stopped the Docker client.
+11. **Deleting the log file passed `verify`.**
+12. **Two processes logging at once forked the chain.** Writes now hold a cross-process file lock and
+    go into the index and the log together.
+13. **Rollback could crash halfway** when `hermes` wasn't on PATH, leaving no audit record.
+14. **Halt failed if the secrets file was missing,** which is exactly when you might need it.
+15. **An allowlist meant open internet.** Agents with one now stay offline unless they're attached to an
+    egress proxy network that enforces it.
+
+All fifteen are fixed, and each fix has a test that keeps it fixed.
 
 ### Run it yourself
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                                  # 76 tests
+pytest                                  # 85 tests
 python scripts/vault_check.py . --strict
 python scripts/cron_report.py           # needs a Hermes install
 ```
+
+| Variable | Default | Used for |
+| --- | --- | --- |
+| `PAIOS_ROOT` | `~/paios` | Vault, config, audit log, workspaces |
+| `HERMES_HOME` | `%LOCALAPPDATA%/hermes` or `~/.hermes` | Cron jobs and the agents' `.env` |
+| `FLEET_EGRESS_NETWORK` | unset (no network) | Docker network whose only exit is an allowlisting proxy |
 
 ## What's in here
 
@@ -169,7 +188,7 @@ skills/user/                   Skills I wrote outside the Hermes tree
 intel/                         Research briefs written by the intel agents
 integrations/                  Linked repos (submodules): orchestrator, Citadel, prompt library
 scripts/                       Sandbox, audit log, break-glass, vault check, cron report
-tests/                         pytest suite (76 tests), run by CI
+tests/                         pytest suite (85 tests), run by CI
 config/                        Non-secret Hermes, integration and security config
 ```
 
@@ -187,7 +206,7 @@ These never reach GitHub. `.gitignore` blocks them and the history was audited o
   git history". A full-history scan on 2026-12-09 found two old ones. Both were rotated, the history
   was rewritten, and CI now scans every push with rules written for exactly those two leaks.
 - **Untested safety code is a guess.** The audit log, sandbox and break-glass scripts all looked
-  finished. Tests found seven bugs in them in one evening.
+  finished. Tests and one code review found fifteen bugs in them in one evening.
 - **Measure the boring thing.** One report showed that 92% of runs failed for one reason: quota.
   No amount of clever agent design fixes an empty budget.
 - **Small context beats big context.** Agents work better with one MOC and three skills than with

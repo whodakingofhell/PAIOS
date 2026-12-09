@@ -129,3 +129,33 @@ def test_cli_log_then_verify(tmp_path):
     verified = subprocess.run(base + ["verify"], capture_output=True, text=True)
     assert verified.returncode == 0, verified.stdout
     assert "OK" in verified.stdout
+
+
+def test_deleted_log_with_index_is_detected(audit):
+    audit.log_event("coach", "act", "a", {})
+    audit.log_path.unlink()
+    ok, errors = audit.verify_chain()
+    assert not ok
+    assert "missing" in errors[0]
+
+
+def test_concurrent_processes_keep_one_chain(tmp_path):
+    """Several processes logging at once must not fork the chain."""
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1]);"
+        "from audit_log import AuditLog;"
+        "a = AuditLog(sys.argv[2], sys.argv[3]);"
+        "[a.log_event('p' + sys.argv[4], 'act', str(i), {'i': i}) for i in range(15)]"
+    )
+    log, db = str(tmp_path / "c.log"), str(tmp_path / "c.db")
+    AuditLog(log, db)
+    procs = [subprocess.Popen([sys.executable, "-c", script, str(SCRIPTS), log, db, str(n)]) for n in range(4)]
+    assert all(p.wait(timeout=60) == 0 for p in procs)
+    reopened = AuditLog(log, db)
+    ok, errors = reopened.verify_chain()
+    assert ok, errors[:3]
+    assert len(reopened.log_path.read_text().splitlines()) == 60
+
+
+def test_no_fake_rollback_tags_are_invented(audit):
+    assert audit.log_event("coach", "act", "a", {}).rollback_ref == ""

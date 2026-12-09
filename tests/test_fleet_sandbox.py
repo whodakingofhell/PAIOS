@@ -48,9 +48,17 @@ def test_no_network_without_allowlist(sandbox):
     assert "--network=host" not in cmd
 
 
-def test_allowlist_gets_bridge_not_host(sandbox):
+def test_allowlist_without_egress_proxy_stays_offline(sandbox, monkeypatch, capsys):
+    monkeypatch.delenv("FLEET_EGRESS_NETWORK", raising=False)
     cmd = _cmd(sandbox, "coach")
-    assert "--network=bridge" in cmd
+    assert "--network=none" in cmd
+    assert "FLEET_EGRESS_NETWORK" in capsys.readouterr().err
+
+
+def test_allowlist_uses_egress_network_never_host(sandbox, monkeypatch):
+    monkeypatch.setenv("FLEET_EGRESS_NETWORK", "fleet-egress")
+    cmd = _cmd(sandbox, "coach")
+    assert "--network=fleet-egress" in cmd
     assert "--network=host" not in cmd
 
 
@@ -107,11 +115,19 @@ def test_run_passes_env_file_and_deletes_it(sandbox, monkeypatch):
     assert not os.path.exists(seen["path"])
 
 
-def test_timeout_returns_124(sandbox, monkeypatch):
-    def boom(cmd, **kwargs):
-        raise subprocess.TimeoutExpired(cmd, 1)
-    monkeypatch.setattr(fleet_sandbox.subprocess, "run", boom)
+def test_timeout_kills_the_container(sandbox, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:2] == ["docker", "run"]:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(fleet_sandbox.subprocess, "run", fake_run)
     assert sandbox.run("coach", "sleep 99") == 124
+    name = calls[0][calls[0].index("--name") + 1]
+    assert calls[1] == ["docker", "kill", name]
 
 
 def test_missing_docker_returns_127(sandbox, monkeypatch):

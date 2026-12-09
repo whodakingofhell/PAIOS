@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -41,6 +42,14 @@ def _stamp() -> str:
     return _now().strftime("%Y%m%d-%H%M%S")
 
 
+def resolve_ips(host: str) -> List[str]:
+    """netsh only accepts IPs, so turn a hostname into its current addresses."""
+    try:
+        return sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
+    except socket.gaierror:
+        return []
+
+
 class BreakGlass:
     def __init__(self, config_path=None):
         self.paios_root = paios_paths.paios_root()
@@ -50,8 +59,15 @@ class BreakGlass:
         self.quarantine_root = paios_paths.quarantine()
         self.log_dir = self.paios_root / "logs"
         self.audit = AuditLog(str(paios_paths.audit_log_path()), str(paios_paths.audit_db_path()))
-        with open(self.config_path) as f:
-            self.config = yaml.safe_load(f) or {}
+        self._config = None
+
+    @property
+    def config(self) -> dict:
+        """Loaded on first use, so halt/kill/resume still work if the secrets file is gone."""
+        if self._config is None:
+            with open(self.config_path) as f:
+                self._config = yaml.safe_load(f) or {}
+        return self._config
 
     # --- jobs.json -------------------------------------------------------
 
@@ -87,11 +103,12 @@ class BreakGlass:
         return paused
 
     def _resume_cron_jobs(self, job_ids: Optional[List[str]] = None) -> int:
-        """Re-enable jobs that break-glass paused. Jobs paused for other reasons stay off."""
+        """Re-enable jobs that a halt or kill paused. Quarantined agents and jobs
+        paused for any other reason stay off."""
         data = self._read_jobs()
         resumed = 0
         for job in data["jobs"]:
-            ours = str(job.get("paused_reason") or "").startswith("BREAK-GLASS")
+            ours = job.get("paused_reason") == HALT_REASON
             wanted = job_ids is None or job["id"] in job_ids
             if ours and wanted and not job.get("enabled", True):
                 job["enabled"] = True
@@ -153,14 +170,21 @@ class BreakGlass:
     def kill(self, archive_logs: bool = False) -> dict:
         print("BREAK-GLASS: killing all fleet containers")
         killed = 0
+        docker_error = None
         try:
-            listed = subprocess.run(["docker", "ps", "--filter", "name=fleet-", "--format", "{{.ID}}"],
+            listed = subprocess.run(["docker", "ps", "--filter", "name=^fleet-", "--format", "{{.ID}}"],
                                     capture_output=True, text=True)
+            if listed.returncode != 0:
+                docker_error = (listed.stderr or "docker ps failed").strip()
             for container_id in listed.stdout.split():
-                subprocess.run(["docker", "kill", container_id], capture_output=True)
-                killed += 1
+                if subprocess.run(["docker", "kill", container_id], capture_output=True).returncode == 0:
+                    killed += 1
+                else:
+                    docker_error = f"docker kill failed for {container_id}"
         except FileNotFoundError:
-            print("[WARN] Docker not found, skipping container kill")
+            docker_error = "docker not found"
+        if docker_error:
+            print(f"[WARN] {docker_error}")
 
         job_ids = self._get_fleet_job_ids()
         paused = self._pause_cron_jobs(job_ids)
@@ -171,7 +195,7 @@ class BreakGlass:
             archived.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(self.log_dir), str(archived))
 
-        result = {"action": "kill", "containers_killed": killed, "jobs_paused": paused,
+        result = {"action": "kill", "containers_killed": killed, "docker_error": docker_error, "jobs_paused": paused,
                   "logs_archived_to": str(archived) if archived else None}
         self._log("fleet_kill", result)
         return result
@@ -187,22 +211,32 @@ class BreakGlass:
             return []
         return [r[0].replace("git-tag:", "", 1) for r in rows]
 
+    def _tag_exists(self, tag: str) -> bool:
+        return subprocess.run(["git", "-C", str(self.paios_root), "rev-parse", "--verify", "--quiet",
+                               f"refs/tags/{tag}"], capture_output=True).returncode == 0
+
     def rollback(self, tag: Optional[str] = None) -> dict:
         tags = self._get_rollback_tags()
-        target = tag or (tags[0] if tags else None)
-        if not target:
-            return {"error": "No rollback tags available"}
-        exists = subprocess.run(["git", "-C", str(self.paios_root), "rev-parse", "--verify", "--quiet",
-                                 f"refs/tags/{target}"], capture_output=True)
-        if exists.returncode != 0:
-            return {"error": f"Tag not found in repo: {target}"}
+        if tag:
+            if not self._tag_exists(tag):
+                return {"error": f"Tag not found in repo: {tag}"}
+            target = tag
+        else:
+            target = next((t for t in tags if self._tag_exists(t)), None)
+            if not target:
+                return {"error": "No rollback tags available" if not tags else
+                        "None of the recorded rollback tags exist in the repo"}
         print(f"BREAK-GLASS: rolling back to {target}")
         checkout = subprocess.run(["git", "-C", str(self.paios_root), "checkout", target],
                                   capture_output=True, text=True)
         if checkout.returncode != 0:
             return {"error": f"Git rollback failed: {checkout.stderr.strip()}"}
-        subprocess.run(["hermes", "cronjob", "reload"], capture_output=True)
-        result = {"action": "rollback", "target_tag": target, "available_tags": tags[:5]}
+        try:
+            reloaded = subprocess.run(["hermes", "cronjob", "reload"], capture_output=True).returncode == 0
+        except FileNotFoundError:
+            reloaded = False
+        result = {"action": "rollback", "target_tag": target, "cron_reloaded": reloaded,
+                  "available_tags": tags[:5]}
         self._log("fleet_rollback", result)
         return result
 
@@ -214,10 +248,14 @@ class BreakGlass:
 
         added, failed = 0, []
         for host in self.config[agent].get("network_allowlist", []):
+            ips = resolve_ips(host)
+            if not ips:
+                failed.append(host)
+                continue
             rule = f"FLEET-BLOCK-{agent}-{host.replace('.', '-')}"
             try:
                 proc = subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={rule}",
-                                       "dir=out", "action=block", f"remoteip={host}", "enable=yes"],
+                                       "dir=out", "action=block", f"remoteip={','.join(ips)}", "enable=yes"],
                                       capture_output=True, check=False)
                 ok = proc.returncode == 0
             except FileNotFoundError:
@@ -227,7 +265,8 @@ class BreakGlass:
             else:
                 failed.append(host)
 
-        result.update({"action": "isolate", "network_mode": network, "fs_mode": fs,
+        # network/fs are recorded as requested; enforcing them needs the container runtime.
+        result.update({"action": "isolate", "requested_network": network, "requested_fs": fs,
                        "firewall_rules_added": added, "firewall_rules_failed": failed})
         self._log("agent_isolate", result)
         return result

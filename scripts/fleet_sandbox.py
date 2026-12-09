@@ -88,9 +88,17 @@ class FleetSandbox:
         return mounts
 
     def _network_flag(self, agent_config: dict) -> str:
-        """No network by default. Docker can't filter by hostname, so an allowlist
-        gets a normal bridge network and the allowlist is enforced by the proxy/firewall."""
-        return "--network=bridge" if agent_config.get("network_allowlist") else "--network=none"
+        """No network by default. Docker can't filter by hostname, so an agent with an
+        allowlist only gets network through FLEET_EGRESS_NETWORK: a Docker network whose
+        only way out is a proxy that enforces the allowlist. Without one, it stays offline."""
+        if not agent_config.get("network_allowlist"):
+            return "--network=none"
+        egress = os.environ.get("FLEET_EGRESS_NETWORK")
+        if not egress:
+            print("[WARN] network_allowlist set but FLEET_EGRESS_NETWORK is not; running with no network",
+                  file=sys.stderr)
+            return "--network=none"
+        return f"--network={egress}"
 
     def _build_env(self, agent_name: str, agent_config: dict) -> Dict[str, str]:
         env = {"AGENT_NAME": agent_name, "FLEET_RUN": "true"}
@@ -102,13 +110,13 @@ class FleetSandbox:
         return env
 
     def build_docker_cmd(self, agent_name: str, agent_config: dict, prompt: str, rw: Path,
-                         env_file: str) -> List[str]:
+                         env_file: str, name: str = "") -> List[str]:
         """Docker command. Secrets go in through env_file, never on the command line."""
         cpu = agent_config.get("cpu_limit", "1.0")
         memory = agent_config.get("memory_limit", "2g")
         cmd = [
             "docker", "run", "--rm",
-            "--name", f"fleet-{agent_name}-{os.urandom(4).hex()}",
+            "--name", name or f"fleet-{agent_name}-{os.urandom(4).hex()}",
             f"--cpus={cpu}",
             f"--memory={memory}",
             f"--memory-swap={memory}",
@@ -140,12 +148,14 @@ class FleetSandbox:
             print(f"[DRY-RUN] Env: {', '.join(f'{k}={REDACTED}' for k in env)}")
             return 0
 
+        name = ""
         fd, env_file = tempfile.mkstemp(suffix=".env")
         try:
             with os.fdopen(fd, "w") as f:
                 for k, v in env.items():
                     f.write(f"{k}={v}\n")
-            cmd = self.build_docker_cmd(agent_name, agent_config, prompt, rw, env_file=env_file)
+            name = f"fleet-{agent_name}-{os.urandom(4).hex()}"
+            cmd = self.build_docker_cmd(agent_name, agent_config, prompt, rw, env_file=env_file, name=name)
             result = subprocess.run(cmd, timeout=timeout, capture_output=True, text=True)
             print(f"[FLEET-SANDBOX] Agent {agent_name} exited with code: {result.returncode}")
             if result.stdout:
@@ -154,7 +164,10 @@ class FleetSandbox:
                 print(f"[STDERR]\n{result.stderr[:2000]}", file=sys.stderr)
             return result.returncode
         except subprocess.TimeoutExpired:
-            print(f"[FLEET-SANDBOX] Agent {agent_name} TIMED OUT after {timeout}s", file=sys.stderr)
+            # The timeout only stops the docker client; the container keeps running unless killed.
+            subprocess.run(["docker", "kill", name], capture_output=True)
+            print(f"[FLEET-SANDBOX] Agent {agent_name} TIMED OUT after {timeout}s, container killed",
+                  file=sys.stderr)
             return 124
         except FileNotFoundError:
             print("[FLEET-SANDBOX] Docker is not installed or not on PATH", file=sys.stderr)

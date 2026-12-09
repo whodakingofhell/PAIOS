@@ -30,6 +30,36 @@ def _canonical(obj) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 
 
+class _FileLock:
+    """Exclusive lock on a sidecar file, across processes (fcntl or msvcrt)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def __enter__(self):
+        self._f = open(self.path, "a+")
+        if os.name == "nt":
+            import msvcrt
+            self._f.seek(0)
+            msvcrt.locking(self._f.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(self._f.fileno(), fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self._f.seek(0)
+                msvcrt.locking(self._f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._f.fileno(), fcntl.LOCK_UN)
+        finally:
+            self._f.close()
+
+
 @dataclass
 class AuditEvent:
     event_id: str
@@ -105,8 +135,13 @@ class AuditLog:
         rollback_ref: str = "",
         verification: Optional[Dict[str, str]] = None
     ) -> AuditEvent:
-        """Append an event to the audit log"""
-        with self._lock:
+        """Append an event to the audit log.
+
+        Safe across processes: a file lock is held while the previous hash is
+        re-read from the index, the index row is inserted, and the JSONL line is
+        appended. If the append fails, the index insert is rolled back.
+        """
+        with self._lock, _FileLock(self.log_path.with_suffix(self.log_path.suffix + ".lock")):
             now = _utcnow()
             timestamp = now.isoformat().replace("+00:00", "Z")
             payload_hash = self._compute_payload_hash(payload)
@@ -119,29 +154,28 @@ class AuditLog:
                     "signature": "pending"
                 }
 
-            event = AuditEvent(
-                event_id="",
-                prev_hash=self._last_hash,
-                timestamp=timestamp,
-                agent=agent,
-                action=action,
-                resource=resource,
-                payload_hash=payload_hash,
-                approval=approval,
-                approver=approver,
-                rollback_ref=rollback_ref or f"git-tag:fleet-{agent}-{now.strftime('%Y%m%d-%H%M%S')}",
-                verification=verification
-            )
-            fields = {k: v for k, v in asdict(event).items() if k not in ("event_id", "prev_hash")}
-            event.event_id = self._compute_event_id(event.prev_hash, fields)
-            event_id = event.event_id
+            conn = sqlite3.connect(self.db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute("SELECT event_id FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+                prev_hash = row[0] if row else GENESIS
 
-            # Write to JSONL log
-            with open(self.log_path, "a") as f:
-                f.write(json.dumps(asdict(event)) + "\n")
+                event = AuditEvent(
+                    event_id="",
+                    prev_hash=prev_hash,
+                    timestamp=timestamp,
+                    agent=agent,
+                    action=action,
+                    resource=resource,
+                    payload_hash=payload_hash,
+                    approval=approval,
+                    approver=approver,
+                    rollback_ref=rollback_ref,
+                    verification=verification
+                )
+                fields = {k: v for k, v in asdict(event).items() if k not in ("event_id", "prev_hash")}
+                event.event_id = self._compute_event_id(event.prev_hash, fields)
 
-            # Write to SQLite index
-            with sqlite3.connect(self.db_path) as conn:
                 conn.execute("""
                     INSERT INTO audit_log (event_id, prev_hash, timestamp, agent, action, resource,
                                          payload_hash, approval, approver, rollback_ref, verification)
@@ -152,8 +186,18 @@ class AuditLog:
                     event.approval, event.approver, event.rollback_ref,
                     json.dumps(event.verification)
                 ))
+                with open(self.log_path, "a") as f:
+                    f.write(json.dumps(asdict(event)) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
 
-            self._last_hash = event_id
+            self._last_hash = event.event_id
             return event
 
     def verify_chain(self) -> tuple[bool, List[str]]:
@@ -163,7 +207,9 @@ class AuditLog:
         prev_hash = GENESIS
         count = 0
         if not self.log_path.exists():
-            return True, []
+            with sqlite3.connect(self.db_path) as conn:
+                n = conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+            return (True, []) if n == 0 else (False, [f"Log file is missing but the index has {n} events"])
 
         with open(self.log_path) as f:
             for i, line in enumerate(f, 1):
