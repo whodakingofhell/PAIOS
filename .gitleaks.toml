@@ -24,6 +24,7 @@ paths = [
   '''^\.obsidian/plugins/.+\.js$''',
   '''node_modules/''',
   '''package-lock\.json$''',
+  '''^tests/test_secret_rules\.py$''',  # fake keys used to prove the rules fire
 ]
 regexes = [
   '''bcrypt/argon2''',
