@@ -28,3 +28,20 @@ audio_cache/
 image_cache/
 bootstrap-cache/
 *.lock
+
+
+# Added 2026-12-09: keep secrets, databases and scratch out of the public repo
+config/fleet-secrets.yaml
+config/*secret*
+vaults/
+tmp/
+*.db
+projects/projects.db
+cron/
+integrations/AI-Ops-Vault/
+.claudian/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/

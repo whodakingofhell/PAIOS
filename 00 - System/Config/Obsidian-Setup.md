@@ -90,4 +90,4 @@ Tags used across PAIOS knowledge files:
 - [[Naming-Conventions]] — folder/file/tag naming rules
 - [[../Automations/MAINTENANCE-DATAVIEWS]] — ready-to-run vault-health Dataview queries
 - [[../Automations/AUTOMATION-REGISTRY]] — what runs automatically in the vault
-- [[copilot-custom-prompts]] — Copilot command prompts (Simplify, Summarize, etc.)
+- `copilot/copilot-custom-prompts/` — Copilot command prompts (Simplify, Summarize, etc.)

@@ -4,63 +4,55 @@ type: handoff
 status: active
 owner: "PAIOS"
 created: 2026-07-29
-updated: 2026-07-29
+updated: 2026-12-09
 ai_access: internal
-ai_generated: true
-review_status: draft
 canonical: true
 tags:
   - paios/system
 related:
-  - "./memory.md"
-  - "./CHANGELOG.md"
+  - "./README.md"
+  - "./INTEGRATION_STATUS.md"
 ---
 
-# Current Objective
+# Current objective
 
-Activate and operate the PAIOS Knowledge OS with fully cross-referenced knowledge base.
+Keep PAIOS running as the shared memory and scheduler for the Hermes agent fleet, and keep the
+public repo a clean, safe showcase.
 
-# Current Status
+# Current status (2026-12-09)
 
-- KOS installed with Business+Developer mode
-- All legacy content migrated and deduplicated
-- 189 files organized across 10 domains
-- 3 active projects imported (AI-Appointment-Assistant, deploy-v2, PhilippineSkyland)
-- 38 knowledge files organized by category
-- AI agent files configured (AGENTS.md, CLAUDE.md, CODEX.md)
+- Vault: 10 domains with MOCs. Projects: AI-Appointment-Assistant, deploy-v2, PhilippineSkyland.
+- Fleet: 10 cron jobs: fleet-coordinator, 7 fleet-*-improvement specialists, paios-health,
+  paios-security-audit. Reliability: 601 runs since 2026-09-15, 47 completed (7.8%). Nearly all
+  failures are free-tier quota/credits. Run `python scripts/cron_report.py` for the current numbers.
+- Tests: 85 pytest tests + vault check + gitleaks run in GitHub Actions on every push.
+- Skills: 364 skill files across 67 categories in `skills/`.
+- Intel: last brief in `intel/` is 2026-08-28. Check the scheduler if newer briefs are expected.
+- Security: full-history secret scan done 2026-12-09. Two old leaks (Skyland QA logins, a
+  Turnstile key) were rotated and scrubbed from history.
+- `.gitignore` now blocks fleet-secrets, `vaults/`, `*.db`, `cron/`, `tmp/`, `.claudian/` and
+  the AI-Ops-Vault submodule.
+- Human docs hub: `C:\Users\chesr\Desktop\AI Files\START_HERE.md` and `08_Documentation_Hub/`
+  link back here without changing PAIOS paths.
 
-# Decisions Made
+# Decisions
 
-- Standard privacy-first defaults applied
-- Content from PROMPT GUIDE AI, AI-Ops-Vault, AI PROJECTS consolidated and deduplicated
-- node_modules excluded from vault; source code only
-- OneDrive-synced vault for automatic backup
-- All 37 knowledge files cross-referenced with YAML tags + related links
-- MOCs updated with full indexes to knowledge, business, and projects
-- Obsidian setup guide written at 00 - System/Config/Obsidian-Setup.md
+- Public repo = sanitized showcase. Secrets, databases and session logs stay local.
+- `master` is the live branch (vault + Hermes workspace). `main` holds the older vault-only history.
+- Privacy-first defaults: agents get one MOC and a short skill list, never the whole vault.
 
-# Files Changed
+# Open issues
 
-- Initial system scaffold generated and populated with migrated content
-- AGENTS.md updated with canonical router
-- me.md configured with user profile
-- All 37 knowledge files in 05 - Knowledge/ updated with frontmatter
-- Knowledge-MOC.md, Business-MOC.md, Projects-MOC.md updated
+- Model quota: add provider fallback and stop retrying jobs whose provider is out of credits.
+- Docker isn't installed, so `scripts/fleet_sandbox.py` can't isolate agents locally yet.
+- Dependabot alerts on `02 - Projects/Active/deploy-v2` need a dependency pass.
+- `intel/` briefs that come from browser-history scans should stay local going forward.
+- GitHub may still serve old commit SHAs through closed pull-request refs. Ask GitHub Support to
+  purge them if needed.
 
-# Open Issues
+# Next action
 
-- Install Dataview plugin in Obsidian for dynamic queries (guide in Obsidian-Setup.md)
-- Review me.md and adjust profile fields if needed
-- Configure external integrations in AUTOMATION-REGISTRY.md
-- Wire Claude, ChatGPT, OpenCodeAI exports to Inbox (drop into 06 - Inbox/Unprocessed/)
+After any history rewrite, re-sync local `master` before reopening Obsidian, because obsidian-git
+pulls (merge) before it pushes.
 
-# Next Action
-
-Git commit and push the cross-referencing updates.
-
-# Validation Status
-
-See `00 - System/Installation/INSTALLATION-REPORT.md`.
-
-Keep this file below 2,000 tokens. Replace and refresh it; archive meaningful prior states separately.
-
+Keep this file under 2,000 tokens. Replace it, don't append.

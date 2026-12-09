@@ -1,0 +1,31 @@
+# Gitleaks config for PAIOS. Uses the default rules, plus an allowlist for
+# third-party code and docs that trip the generic-api-key rule with sample text.
+# Everything I write (vault notes, scripts, config) is still scanned.
+[extend]
+useDefault = true
+
+# Rules for the two leak types this repo actually had (see README, "Lessons").
+[[rules]]
+id = "cloudflare-turnstile-secret"
+description = "Cloudflare Turnstile secret key"
+regex = '''\b0x4AAAAAAA[A-Za-z0-9_-]{20,}'''
+keywords = ["0x4aaaaaaa"]
+
+[[rules]]
+id = "markdown-login-table"
+description = "Email and password side by side in a markdown table"
+regex = '''[\w.+-]+@[\w-]+\.[a-z.]{2,}\s*\|\s*[^|\s]*[A-Za-z][^|\s]*[0-9][^|\s]*[!@#$%^&*][^|\s]*\s*\|'''
+keywords = ["|"]
+
+[allowlist]
+description = "Vendored skills, Obsidian plugin bundles and package locks"
+paths = [
+  '''^skills/local/''',
+  '''^\.obsidian/plugins/.+\.js$''',
+  '''node_modules/''',
+  '''package-lock\.json$''',
+  '''^tests/test_secret_rules\.py$''',  # fake keys used to prove the rules fire
+]
+regexes = [
+  '''bcrypt/argon2''',
+]

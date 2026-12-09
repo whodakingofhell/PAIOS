@@ -1,3 +1,12 @@
+---
+tags:
+  - paios/knowledge
+  - paios/security
+  - citadel
+related:
+  - "../Knowledge-MOC.md"
+---
+
 # Citadel Security Setup
 
 > Zero-trust security guard for your personal network. Last updated: 2026-08-15

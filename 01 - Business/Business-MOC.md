@@ -42,6 +42,10 @@ Route business operations, organizations, clients, people, products, meetings, a
 
 Link active work without duplicating project handoffs.
 
+## Trackers
+
+- [[Job-Applications.md|Job applications tracker]]
+
 ## Sensitive Areas
 
 Apply `internal` access. Client, employee, finance, legal, and credential material require explicit handling.

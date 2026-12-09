@@ -1,3 +1,12 @@
+---
+tags:
+  - paios/knowledge
+  - hermes
+  - skills
+related:
+  - "../Knowledge-MOC.md"
+---
+
 # Hermes Skills Reference
 
 > Installed skills and what they do. Last updated: 2026-08-15
