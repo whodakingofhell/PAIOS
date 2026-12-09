@@ -21,74 +21,144 @@ flowchart LR
     ME[My notes and tasks]
   end
 
-  subgraph Fleet["Hermes agent fleet"]
-    PRIME[Evelyn Prime<br/>orchestrator]
-    ATH[Athena<br/>research and intel]
-    CAL[Calliope<br/>content]
-    LED[Ledger<br/>finance docs]
-    PUL[Pulse<br/>gateway health]
-    COACH[Coach<br/>skill learning]
+  CRON[Hermes scheduler<br/>10 cron jobs] --> COORD[fleet-coordinator]
+  CRON --> HEALTH[paios-health]
+  CRON --> AUDIT[paios-security-audit]
+
+  subgraph Fleet["Specialist agents"]
+    COACH[coach<br/>learns skills]
+    ARCH[architect]
+    QA[qa]
+    SEC[security]
+    DOC[doctor]
+    UI[ui]
+    SORS[sors]
   end
 
+  COORD --> Fleet
+  YT --> COACH
+  GH --> Fleet
+
   subgraph Vault["Obsidian vault (this repo)"]
-    MOC[10 domain folders + MOCs]
+    MOC[10 domains + MOCs]
     INTEL[intel/ briefs]
     SK[skills/]
   end
 
-  CRON[Scheduler<br/>cron jobs] --> PRIME
-  PRIME --> ATH & CAL & LED & PUL
-  GH --> ATH --> INTEL
-  YT --> COACH --> SK
   ME --> MOC
+  Fleet --> INTEL & SK
   SK --> Fleet
-  MOC --> PRIME
-  PRIME --> TG[Daily brief<br/>to Telegram]
-  Vault -->|obsidian-git| REPO[(GitHub)]
+  MOC --> COORD
+
+  subgraph Guardrails
+    SB[fleet_sandbox.py<br/>scoped secrets, no network]
+    AL[audit_log.py<br/>hash-chained log]
+    BG[break_glass.py<br/>halt, quarantine, kill]
+  end
+
+  Fleet -.runs inside.-> SB
+  Fleet -.every action.-> AL
+  BG -.can stop.-> CRON
+  Vault -->|obsidian-git + CI| REPO[(GitHub)]
 ```
 
 1. **One vault, many agents.** The vault holds 10 numbered domains (System, Business, Projects,
    Personal, Knowledge, Inbox, Daily, Templates, Attachments, Archive). Each domain has a Map of
    Content, so an agent loads one index instead of the whole vault.
-2. **Named specialists.** Each agent has a role, a model and a short skill list. Evelyn Prime
-   routes work: explicit request first, then keyword match, then parallel fan-out.
+2. **Named specialists.** Each agent has a role, a model and a short skill list. The coordinator
+   plans the work and hands each piece to the specialist that owns it.
 3. **Scheduled work.** A scheduler fires the jobs below. Results land in `intel/` or the vault, and
    the vault auto-commits to GitHub.
 4. **Agents that learn.** Coach searches YouTube tutorials, pulls transcripts, turns them into
    `SKILL.md` files and delivers each one to the agents whose role needs it.
-5. **Security first.** Agents run with scoped secrets in a sandbox wrapper, with an audit log and a
-   break-glass script for emergencies.
+5. **Guardrails.** Agents run with scoped secrets in a sandbox, every action goes into a
+   hash-chained audit log, and one command halts the whole fleet. All three are tested in CI.
 
 ### Schedule
 
-| When | Agent | Job |
-| --- | --- | --- |
-| Daily 06:00 | Athena | Intel scan (GitHub, YouTube, web) |
-| Daily 07:00 | Ledger | Receipt ingest check |
-| Daily 08:00 | Evelyn Prime | Unified brief to Telegram |
-| Daily 10:00 PHT | Pulse | Bot health check |
-| Every 5 min | Pulse | Gateway watchdog |
-| Monday 09:00 | Calliope | Content planning |
-| Friday 17:00 | Calliope | Analytics review |
-| Sunday 10:00 | Ledger | Weekly reconcile |
-| 1st of month | Ledger | Monthly audit |
+The live scheduler runs 10 jobs (from `jobs.json`, December 2026):
+
+| Job | What it does |
+| --- | --- |
+| `paios-health` | Checks the gateway, vault and agents are up |
+| `paios-security-audit` | Runs the security checks and writes an audit report |
+| `fleet-coordinator` | Plans the day's work and hands it to the specialists |
+| `fleet-{coach,architect,qa,sors,doctor,ui,security}-improvement` | Seven specialists, each improving its own area and its skills |
+
+The August design (Athena, Calliope, Ledger, Pulse and Evelyn Prime, with a daily Telegram brief) is in
+[`intel/evelyn-bot-mode-architecture-20260819-0854.md`](intel/evelyn-bot-mode-architecture-20260819-0854.md).
 
 ## By the numbers
 
-Counted from this repo's own files and history. Nothing here is estimated.
+Counted from this repo and from the scheduler's own database with
+[`scripts/cron_report.py`](scripts/cron_report.py). Nothing here is estimated.
 
 | What | Count |
 | --- | --- |
+| Scheduled runs | 601, from 2026-09-15 to 2026-12-09 |
+| Runs that completed | 47 (7.8%) |
 | Skill files in `skills/` | 364, across 67 categories |
-| Skills built for PAIOS | Coach, paios-core, integration-orchestrator, skill-ecosystem, web-content, system-hardening |
-| Intel reports in `intel/` | 6, from 2026-08-18 to 2026-08-28 |
+| Intel briefs in `intel/` | 6, from 2026-08-18 to 2026-08-28 |
 | Relevant hits in the first automated brief | 1,414 |
-| Commits on `master` | 35, from 2026-08-15 to 2026-09-27 |
-| Specialist agent profiles | 5, plus Coach |
-| Scheduled jobs | 9 |
+| Automated tests | 76, run on every push |
 
-Most of the 364 skills come from the Hermes ecosystem (310+ imported on 2026-09-18). The ones listed
-above were built for PAIOS. Cron run history lives in the local Hermes database and isn't published.
+### The honest part: why 92% of runs failed
+
+```
+$ python scripts/cron_report.py
+Runs: 601 (2026-09-15 to 2026-12-09)
+Completed: 47  Failed: 489  Unknown: 65  Success rate: 7.8%
+Failure causes:
+    326  quota exhausted
+    128  out of credits
+     65  scheduler restart
+     25  rate limited
+     10  expired or invalid key
+```
+
+Every failure but the restarts is the same problem: the fleet runs on free-tier model quotas
+(Gemini, OpenRouter) and they ran dry. The code wasn't failing. The budget was. That's the next
+thing to fix (see [Roadmap](#roadmap)), and now there's a report that shows it in one command
+instead of 601 rows.
+
+## How I test it
+
+PAIOS runs unattended, so the parts that keep it safe have to be proven, not assumed. CI
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push:
+
+| Check | What it proves |
+| --- | --- |
+| `tests/test_audit_log.py` (14) | The audit log's hash chain catches an edited field, a removed line, a cut-off tail and reordered lines |
+| `tests/test_break_glass.py` (15) | Halt pauses only `fleet-*` jobs, resume restores only what halt paused, jobs.json is written atomically, every action is audited |
+| `tests/test_fleet_sandbox.py` (18) | Each agent gets only its own secrets, secrets never appear on the command line, no network without an allowlist, read paths can't escape the vault |
+| `tests/test_vault_check.py` (15) | The vault checker finds broken wikilinks, orphans and missing frontmatter, and the real vault has zero broken links |
+| `tests/test_cron_report.py` (11) | Failure causes are grouped correctly and the scheduler database is only ever read |
+| `tests/test_secret_rules.py` (3) + gitleaks, full history | No secrets anywhere in git history, including custom rules for the two leak types this repo once had |
+
+### What the tests caught
+
+Writing the tests found seven real bugs in code I had been treating as done:
+
+1. **The audit log could never verify.** `verify` hashed different fields from the ones `log`
+   hashed, so every event read as tampered. A tamper alarm that always rings is the same as none.
+2. **The sandbox used `--network=host`.** Every agent had full network access, whatever its allowlist said.
+3. **Secrets were on the Docker command line,** so they showed up in process lists and in `--dry-run` output.
+4. **The real run path was broken.** Stripping `--env` flags left `KEY=value` arguments behind, which
+   Docker would have read as the image name.
+5. **All agents shared one read-write folder,** so one agent could read another's work.
+6. **Read paths could escape the vault** with `../`.
+7. **Halt had no resume,** and jobs.json was rewritten in place, one job at a time, with no atomic write.
+
+All seven are fixed, and each fix has a test that keeps it fixed.
+
+### Run it yourself
+
+```bash
+pip install -r requirements-dev.txt
+pytest                                  # 76 tests
+python scripts/vault_check.py . --strict
+python scripts/cron_report.py           # needs a Hermes install
+```
 
 ## What's in here
 
@@ -98,7 +168,8 @@ skills/local/                  Hermes skills (bundled, imported and my own)
 skills/user/                   Skills I wrote outside the Hermes tree
 intel/                         Research briefs written by the intel agents
 integrations/                  Linked repos (submodules): orchestrator, Citadel, prompt library
-scripts/                       Sandbox wrapper, audit log, break-glass tooling
+scripts/                       Sandbox, audit log, break-glass, vault check, cron report
+tests/                         pytest suite (76 tests), run by CI
 config/                        Non-secret Hermes, integration and security config
 ```
 
@@ -113,12 +184,21 @@ These never reach GitHub. `.gitignore` blocks them and the history was audited o
 ## Lessons so far
 
 - **An audit is only as good as what it checks.** My 2026-09-18 security audit said "no secrets in
-  git history". A full-history scan on 2026-12-09 found two old ones. Both were rotated, and the
-  history was rewritten to remove them.
+  git history". A full-history scan on 2026-12-09 found two old ones. Both were rotated, the history
+  was rewritten, and CI now scans every push with rules written for exactly those two leaks.
+- **Untested safety code is a guess.** The audit log, sandbox and break-glass scripts all looked
+  finished. Tests found seven bugs in them in one evening.
+- **Measure the boring thing.** One report showed that 92% of runs failed for one reason: quota.
+  No amount of clever agent design fixes an empty budget.
 - **Small context beats big context.** Agents work better with one MOC and three skills than with
   the whole vault.
-- **Schedule the boring jobs first.** Health checks and briefs gave me value from day one. The
-  clever agents came later.
+
+## Roadmap
+
+- Model fallback: when one provider says "quota exhausted", try the next one instead of failing the run.
+- Stop retrying a job whose provider is out of credits until the quota resets.
+- Alert when `cron_report.py --min-success` drops below a threshold.
+- Install Docker so the sandbox runs for real, not only in tests.
 
 ## Status
 

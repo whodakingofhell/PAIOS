@@ -40,3 +40,8 @@ projects/projects.db
 cron/
 integrations/AI-Ops-Vault/
 .claudian/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -107,6 +107,13 @@ Route curated technical, research, product, business, and learning knowledge.
 - Store durable synthesis, not raw source dumps.
 - New content goes through [[../06 - Inbox/Inbox.md]] → processed to relevant Knowledge area.
 
+## Reference Notes
+
+- [[AI/Tools-Reference.md|AI tools reference]]
+- [[Security/Citadel-Setup.md|Citadel security setup]]
+- [[Software-Development/Hermes-Skills.md|Hermes skills reference]]
+- [[../intel/Intel-MOC.md|Intel briefs from the research agents]]
+
 ## Health & Maintenance
 
 ```dataview
