@@ -1,0 +1,7 @@
+{
+  "project": "paios",
+  "include": ["README.md", "PRODUCT.md"],
+  "exclude": [],
+  "disable": [],
+  "allow": []
+}
