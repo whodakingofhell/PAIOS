@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const requireApiKey = require('./lib/_require-api-key');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -12,6 +13,8 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  if (!requireApiKey(req, res)) return;
 
   try {
     const { date, status } = req.query;
