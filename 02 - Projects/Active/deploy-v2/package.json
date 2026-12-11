@@ -10,7 +10,10 @@
     "audit:fix": "npm audit fix"
   },
   "overrides": {
-    "postcss": "8.5.10"
+    "postcss": "^8.5.35",
+    "@sentry/bundler-plugins": {
+      "glob": "^14.0.6"
+    }
   },
   "dependencies": {
     "@hookform/resolvers": "^5.1.1",
@@ -19,19 +22,19 @@
     "@radix-ui/react-radio-group": "^1.3.7",
     "@radix-ui/react-select": "^2.2.5",
     "@radix-ui/react-slot": "^1.2.0",
-    "@sentry/nextjs": "^10.66.0",
+    "@sentry/nextjs": "^10.78.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "framer-motion": "^12.0.0",
     "lucide-react": "^0.525.0",
-    "next": "^15.5.20",
+    "next": "^15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.60.0",
     "resend": "^6.17.2",
     "sonner": "^2.0.0",
     "tailwind-merge": "^3.0.0",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
