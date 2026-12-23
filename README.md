@@ -224,4 +224,8 @@ These never reach GitHub. `.gitignore` blocks them and the history was audited o
 Active. See [`handoff.md`](handoff.md) for the current state and [`INTEGRATION_STATUS.md`](INTEGRATION_STATUS.md)
 for each integration.
 
+## License
+
+This project is licensed under the [MIT License](LICENSE).
+
 Built by Mark Chester Santos. Portfolio: [mcs-portfolio.vercel.app](https://mcs-portfolio.vercel.app)
