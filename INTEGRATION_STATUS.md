@@ -12,7 +12,7 @@ Last reviewed: 2026-12-09
 | hermes-skills / hermeshub | Community skills (310+ imported 2026-09-18) | Linked (submodule) |
 | Agent-Reach | Social platform reach for agents | Linked, under security review |
 | IoT-Claw | IoT scanning skill source | Linked (submodule) |
-| GitHub sync | obsidian-git auto-commit and push | Active |
+| GitHub sync | Reviewed pull requests (obsidian-git auto-push retired 2026-12-24) | Active |
 
 ## Skills built for PAIOS
 

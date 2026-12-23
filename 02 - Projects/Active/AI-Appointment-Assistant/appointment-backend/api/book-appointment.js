@@ -5,7 +5,6 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
 );
 
-const APP_API_KEY = process.env.APP_API_KEY;
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'https://appointment-backend-one.vercel.app';
 
 const rateLimitMap = new Map();
@@ -39,10 +38,12 @@ async function auditLog(eventType, data) {
   } catch (e) { console.error('Audit log error:', e.message); }
 }
 
+// Public on purpose: customers book from the page, which can't hold a secret.
+// APP_API_KEY protects the booking lists only (see lib/_require-api-key.js).
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-app-api-key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -51,13 +52,6 @@ module.exports = async function handler(req, res) {
   if (!checkRateLimit(ip)) {
     await auditLog('rate_limited', { ip, details: { reason: 'Max 5 bookings per hour' } });
     return res.status(429).json({ error: 'Rate limit exceeded. Max 5 bookings per hour.' });
-  }
-
-  if (APP_API_KEY) {
-    const providedKey = req.headers['x-app-api-key'];
-    if (providedKey !== APP_API_KEY) {
-      return res.status(401).json({ error: 'Invalid or missing API key' });
-    }
   }
 
   try {

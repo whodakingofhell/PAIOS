@@ -47,7 +47,7 @@ Set these in Vercel dashboard (Settings → Environment Variables):
 | `SUPABASE_ANON_KEY` | `sb_publishable_...` | From Supabase → Settings → API |
 | `SUPABASE_SERVICE_ROLE_KEY` | `sb_secret_...` | From Supabase → Settings → API |
 | `DISCORD_WEBHOOK_URL` | `https://discord.com/api/webhooks/...` | From Discord → Server Settings → Integrations |
-| `APP_API_KEY` | (optional) | For additional API authentication |
+| `APP_API_KEY` | A long random value | Unlocks the booking lists. Without it they refuse every request. Booking doesn't use it. Never put it in the page. |
 
 ### 4. Database Setup
 
@@ -72,8 +72,9 @@ curl -X POST https://appointment-backend-one.vercel.app/api/book-appointment \
   -H "Content-Type: application/json" \
   -d '{"name":"Test","contact":"test@test.com","service":"PC Support","date":"2026-07-25","time":"10:00","duration":15}'
 
-# List bookings
-curl https://appointment-backend-one.vercel.app/api/list-appointments
+# List bookings (needs the key)
+curl https://appointment-backend-one.vercel.app/api/list-appointments \
+  -H "x-app-api-key: $APP_API_KEY"
 ```
 
 ---
@@ -83,7 +84,7 @@ curl https://appointment-backend-one.vercel.app/api/list-appointments
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/book-appointment` | Create a new booking |
-| GET | `/api/list-appointments` | List confirmed bookings |
+| GET | `/api/list-appointments` | List confirmed bookings (key required) |
 | GET | `/api/health` | Health check |
 
 ### POST /api/book-appointment
@@ -114,6 +115,8 @@ curl https://appointment-backend-one.vercel.app/api/list-appointments
 ```
 
 ### GET /api/list-appointments
+
+**Header:** `x-app-api-key` (required)
 
 **Query params:** `date=2026-07-25` (optional)
 

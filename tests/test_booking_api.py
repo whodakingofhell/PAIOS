@@ -1,0 +1,111 @@
+"""Booking API access: anyone can book, only the key holder can read the lists.
+
+Runs the real handlers in Node with the database client replaced by a fake.
+"""
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+BACKEND = (Path(__file__).resolve().parents[1]
+           / "02 - Projects/Active/AI-Appointment-Assistant/appointment-backend")
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="node not installed")
+
+HARNESS = r"""
+const Module = require('module');
+const path = require('path');
+const { endpoint, request } = JSON.parse(process.argv[1]);
+let queries = 0;
+const rows = [];
+
+function from(table) {
+  queries++;
+  let result = { data: [], count: 0, error: null };
+  const q = {
+    insert(row) {
+      if (table === 'appointments') {
+        rows.push(row);
+        result = { data: { id: '12345678-aaaa', ...row }, error: null };
+      }
+      return q;
+    },
+    then(resolve) { resolve(result); },
+  };
+  for (const m of ['select', 'order', 'eq', 'gte', 'lte', 'single']) q[m] = () => q;
+  return q;
+}
+
+const load = Module._load;
+Module._load = function (name, ...rest) {
+  if (name === '@supabase/supabase-js') return { createClient: () => ({ from }) };
+  return load.call(this, name, ...rest);
+};
+global.fetch = () => { throw new Error('no network in tests'); };
+
+const res = {
+  setHeader() {},
+  status(code) { this.code = code; return this; },
+  json(body) { this.body = body; return this; },
+  end() { return this; },
+};
+const handler = require(path.join(process.cwd(), 'api', endpoint));
+(async () => {
+  const calls = request.repeat || 1;
+  for (let i = 0; i < calls; i++) await handler({ query: {}, ...request }, res);
+  console.log(JSON.stringify({ status: res.code, body: res.body, queries, rows }));
+})();
+"""
+
+
+def call(endpoint, request, key):
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("APP_API_KEY", "DISCORD_WEBHOOK_URL")}
+    if key:
+        env["APP_API_KEY"] = key
+    run = subprocess.run([NODE, "-e", HARNESS, json.dumps({"endpoint": endpoint, "request": request})],
+                         cwd=BACKEND, env=env, capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout.splitlines()[-1])
+
+
+def booking(**changes):
+    body = {"name": "Test Person", "contact": "test@example.com", "phone": "000",
+            "service": "PC Support", "date": "2099-01-05", "time": "10:00", "duration": 15}
+    return {"method": "POST", "headers": {"x-forwarded-for": "192.0.2.1"}, "body": {**body, **changes}}
+
+
+@pytest.mark.parametrize("key", [None, "test-key"])
+def test_public_page_can_book_whether_or_not_key_is_set(key):
+    out = call("book-appointment.js", booking(), key)
+    assert out["status"] == 201, out["body"]
+    assert [row["name"] for row in out["rows"]] == ["Test Person"]
+
+
+def test_booking_still_rejects_bad_input():
+    out = call("book-appointment.js", booking(time="20:00"), "test-key")
+    assert out["status"] == 400
+    assert out["rows"] == []
+
+
+def test_booking_still_limits_repeat_requests():
+    out = call("book-appointment.js", {**booking(time="20:00"), "repeat": 6}, "test-key")
+    assert out["status"] == 429
+
+
+@pytest.mark.parametrize("endpoint", ["bookings-list.js", "list-appointments.js"])
+@pytest.mark.parametrize("key,sent", [(None, None), (None, "guess"), ("test-key", None), ("test-key", "guess")])
+def test_booking_lists_stay_locked(endpoint, key, sent):
+    headers = {"x-app-api-key": sent} if sent else {}
+    out = call(endpoint, {"method": "GET", "headers": headers}, key)
+    assert out["status"] == 401
+    assert out["queries"] == 0
+
+
+@pytest.mark.parametrize("endpoint", ["bookings-list.js", "list-appointments.js"])
+def test_booking_lists_open_with_the_key(endpoint):
+    out = call(endpoint, {"method": "GET", "headers": {"x-app-api-key": "test-key"}}, "test-key")
+    assert out["status"] == 200
