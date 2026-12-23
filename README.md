@@ -59,7 +59,7 @@ flowchart LR
   Fleet -.runs inside.-> SB
   Fleet -.every action.-> AL
   BG -.can stop.-> CRON
-  Vault -->|obsidian-git + CI| REPO[(GitHub)]
+  Vault -->|pull requests + CI| REPO[(GitHub)]
 ```
 
 1. **One vault, many agents.** The vault holds 10 numbered domains (System, Business, Projects,
@@ -168,7 +168,7 @@ All fifteen are fixed, and each fix has a test that keeps it fixed.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                                  # 85 tests
+pytest                                  # 99 tests
 python scripts/vault_check.py . --strict
 python scripts/cron_report.py           # needs a Hermes install
 ```
@@ -188,7 +188,7 @@ skills/user/                   Skills I wrote outside the Hermes tree
 intel/                         Research briefs written by the intel agents
 integrations/                  Linked repos (submodules): orchestrator, Citadel, prompt library
 scripts/                       Sandbox, audit log, break-glass, vault check, cron report
-tests/                         pytest suite (85 tests), run by CI
+tests/                         pytest suite (99 tests), run by CI
 config/                        Non-secret Hermes, integration and security config
 ```
 
