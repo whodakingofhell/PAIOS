@@ -109,3 +109,22 @@ def test_booking_lists_stay_locked(endpoint, key, sent):
 def test_booking_lists_open_with_the_key(endpoint):
     out = call(endpoint, {"method": "GET", "headers": {"x-app-api-key": "test-key"}}, "test-key")
     assert out["status"] == 200
+
+
+@pytest.mark.parametrize("key,sent", [(None, None), (None, "guess"), ("test-key", None), ("test-key", "guess")])
+def test_direct_create_stays_locked(key, sent):
+    request = booking()
+    if sent:
+        request["headers"]["x-app-api-key"] = sent
+    out = call("bookings-create.js", request, key)
+    assert out["status"] == 401
+    assert out["queries"] == 0
+    assert out["rows"] == []
+
+
+def test_direct_create_opens_with_the_key():
+    request = booking()
+    request["headers"]["x-app-api-key"] = "test-key"
+    out = call("bookings-create.js", request, "test-key")
+    assert out["status"] == 201, out["body"]
+    assert len(out["rows"]) == 1
