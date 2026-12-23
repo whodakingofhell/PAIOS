@@ -241,7 +241,9 @@
       cur = n;
     }
 
-    function row(k, v) { return '<tr><td>' + k + '</td><td>' + v + '</td></tr>'; }
+    // Escape what the visitor typed before it goes into the page.
+    function esc(v) { return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function row(k, v) { return '<tr><td>' + esc(k) + '</td><td>' + esc(v) + '</td></tr>'; }
 
     function fields() {
       var n = g('fullName'), e = g('email'), p = g('phone'), s = g('subject'), d = g('apptDate'), t = g('apptTime');
@@ -275,15 +277,15 @@
             '<div class="result-icon">&#10003;</div>' +
             '<div class="result-title">Booking Confirmed</div>' +
             '<div class="result-detail">' +
-            '<strong style="color:#22c55e;font-size:1.1rem;">Ref: ' + ref + '</strong><br><br>' +
-            f.subject + '<br>' + f.date + ' at ' + f.time + ' (PH Time)<br>' + f.duration + ' minutes<br><br>' +
-            'A confirmation will be sent to ' + f.email + '</div></div>';
+            '<strong style="color:#22c55e;font-size:1.1rem;">Ref: ' + esc(ref) + '</strong><br><br>' +
+            esc(f.subject) + '<br>' + esc(f.date) + ' at ' + esc(f.time) + ' (PH Time)<br>' + f.duration + ' minutes<br><br>' +
+            'A confirmation will be sent to ' + esc(f.email) + '</div></div>';
         } else {
           document.getElementById('result').innerHTML =
             '<div class="result-box error">' +
             '<div class="result-icon">&#10007;</div>' +
             '<div class="result-title">Booking Failed</div>' +
-            '<div class="result-detail">' + (d.error || 'Please try again.') + '</div></div>';
+            '<div class="result-detail">' + esc(d.error || 'Please try again.') + '</div></div>';
         }
         btn.disabled = false; btn.textContent = 'Confirm Booking';
       })
