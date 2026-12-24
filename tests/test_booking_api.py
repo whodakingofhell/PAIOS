@@ -128,3 +128,10 @@ def test_direct_create_opens_with_the_key():
     out = call("bookings-create.js", request, "test-key")
     assert out["status"] == 201, out["body"]
     assert len(out["rows"]) == 1
+
+
+def test_page_does_not_promise_an_email():
+    # Nothing in the backend sends email. Change this when something does.
+    page = (BACKEND / "public/index.html").read_text(encoding="utf-8")
+    assert "confirmation will be sent" not in page
+    assert "Please save your reference number" in page
