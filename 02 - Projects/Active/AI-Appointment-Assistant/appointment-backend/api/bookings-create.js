@@ -1,7 +1,11 @@
+const requireApiKey = require('./lib/_require-api-key');
+
+// Not used by the public page, which books through book-appointment.js. This one
+// has no rate limit or overlap check, so only the key holder can call it.
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-app-api-key');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -10,6 +14,8 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+
+  if (!requireApiKey(req, res)) return;
 
   try {
     const { name, contact, service, date, time, timezone, duration, notes } = req.body;

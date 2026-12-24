@@ -47,7 +47,7 @@ Set these in Vercel dashboard (Settings → Environment Variables):
 | `SUPABASE_ANON_KEY` | `sb_publishable_...` | From Supabase → Settings → API |
 | `SUPABASE_SERVICE_ROLE_KEY` | `sb_secret_...` | From Supabase → Settings → API |
 | `DISCORD_WEBHOOK_URL` | `https://discord.com/api/webhooks/...` | From Discord → Server Settings → Integrations |
-| `APP_API_KEY` | A long random value | Unlocks the booking lists. Without it they refuse every request. Booking doesn't use it. Never put it in the page. |
+| `APP_API_KEY` | A long random value | Unlocks the booking lists and `bookings-create`. Without it they refuse every request. The public booking page doesn't use it. Never put it in the page. |
 
 ### 4. Database Setup
 
@@ -84,6 +84,7 @@ curl https://appointment-backend-one.vercel.app/api/list-appointments \
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/book-appointment` | Create a new booking |
+| POST | `/api/bookings-create` | Create a booking directly (key required) |
 | GET | `/api/list-appointments` | List confirmed bookings (key required) |
 | GET | `/api/health` | Health check |
 
