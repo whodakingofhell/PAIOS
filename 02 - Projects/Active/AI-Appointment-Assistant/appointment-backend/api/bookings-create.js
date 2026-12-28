@@ -1,9 +1,10 @@
 const requireApiKey = require('./lib/_require-api-key');
+const { applyCors } = require('./lib/_cors');
 
 // Not used by the public page, which books through book-appointment.js. This one
 // has no rate limit or overlap check, so only the key holder can call it.
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  applyCors(req, res);
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-app-api-key');
 
