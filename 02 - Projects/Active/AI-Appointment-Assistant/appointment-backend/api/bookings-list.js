@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const requireApiKey = require('./lib/_require-api-key');
+const { applyCors } = require('./lib/_cors');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -7,7 +8,7 @@ const supabase = createClient(
 );
 
 module.exports = async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  applyCors(req, res);
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-app-api-key');
 

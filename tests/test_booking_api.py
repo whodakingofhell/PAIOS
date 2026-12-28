@@ -47,7 +47,8 @@ Module._load = function (name, ...rest) {
 global.fetch = () => { throw new Error('no network in tests'); };
 
 const res = {
-  setHeader() {},
+  headers: {},
+  setHeader(name, value) { this.headers[name] = value; },
   status(code) { this.code = code; return this; },
   json(body) { this.body = body; return this; },
   end() { return this; },
@@ -56,16 +57,18 @@ const handler = require(path.join(process.cwd(), 'api', endpoint));
 (async () => {
   const calls = request.repeat || 1;
   for (let i = 0; i < calls; i++) await handler({ query: {}, ...request }, res);
-  console.log(JSON.stringify({ status: res.code, body: res.body, queries, rows }));
+  console.log(JSON.stringify({ status: res.code, body: res.body, queries, rows, headers: res.headers }));
 })();
 """
 
 
-def call(endpoint, request, key):
+def call(endpoint, request, key, extra_env=None):
     env = {k: v for k, v in os.environ.items()
-           if k not in ("APP_API_KEY", "DISCORD_WEBHOOK_URL")}
+           if k not in ("APP_API_KEY", "DISCORD_WEBHOOK_URL", "ALLOWED_ORIGIN")}
     if key:
         env["APP_API_KEY"] = key
+    if extra_env:
+        env.update(extra_env)
     run = subprocess.run([NODE, "-e", HARNESS, json.dumps({"endpoint": endpoint, "request": request})],
                          cwd=BACKEND, env=env, capture_output=True, text=True, timeout=30)
     assert run.returncode == 0, run.stderr
@@ -135,3 +138,48 @@ def test_page_does_not_promise_an_email():
     page = (BACKEND / "public/index.html").read_text(encoding="utf-8")
     assert "confirmation will be sent" not in page
     assert "Please save your reference number" in page
+
+
+CORS_ENDPOINTS = [
+    "bookings-create.js",
+    "bookings-list.js",
+    "health.js",
+    "list-appointments.js",
+]
+DEFAULT_ORIGIN = "https://appointment-backend-one.vercel.app"
+
+
+@pytest.mark.parametrize("endpoint", CORS_ENDPOINTS)
+def test_cors_echoes_the_default_origin(endpoint):
+    out = call(endpoint, {"method": "OPTIONS", "headers": {"origin": DEFAULT_ORIGIN}}, None)
+    assert out["status"] == 200
+    assert out["headers"]["Access-Control-Allow-Origin"] == DEFAULT_ORIGIN
+    assert out["headers"]["Vary"] == "Origin"
+
+
+@pytest.mark.parametrize("endpoint", CORS_ENDPOINTS)
+def test_cors_does_not_allow_unknown_origins(endpoint):
+    out = call(endpoint, {"method": "OPTIONS", "headers": {"origin": "https://evil.example"}}, None)
+    assert out["status"] == 200
+    assert "Access-Control-Allow-Origin" not in out["headers"]
+    assert out["headers"]["Vary"] == "Origin"
+
+
+@pytest.mark.parametrize("endpoint", CORS_ENDPOINTS)
+def test_cors_allows_comma_separated_env_origins(endpoint):
+    extra = "https://admin.example, https://preview.example"
+    out = call(
+        endpoint,
+        {"method": "OPTIONS", "headers": {"origin": "https://preview.example"}},
+        None,
+        extra_env={"ALLOWED_ORIGIN": extra},
+    )
+    assert out["status"] == 200
+    assert out["headers"]["Access-Control-Allow-Origin"] == "https://preview.example"
+    still_default = call(
+        endpoint,
+        {"method": "OPTIONS", "headers": {"origin": DEFAULT_ORIGIN}},
+        None,
+        extra_env={"ALLOWED_ORIGIN": extra},
+    )
+    assert still_default["headers"]["Access-Control-Allow-Origin"] == DEFAULT_ORIGIN
